@@ -1,0 +1,4 @@
+# Managed by ubuntu-fleur.
+# /proc, /sys, /dev, /run, /dev/pts, cgroups and /data are set up by the
+# initramfs (mount --move /data -> /data) and systemd PID 1.
+# / (ext4 loop image) is mounted by the initramfs, so nothing is listed here.

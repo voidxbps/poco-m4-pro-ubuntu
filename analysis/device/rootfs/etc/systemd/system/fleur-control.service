@@ -1,0 +1,12 @@
+[Unit]
+Description=fleur on-screen framebuffer TTY and reboot-to-fastboot control
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/fleur-control.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,24 @@
+#!/bin/sh
+# Start Xorg + KDE Plasma with Mali-G57 hardware acceleration (PanVK + Zink).
+# Run from the on-screen root TTY or via: adb shell sh /usr/local/bin/start-gpu-plasma
+export VK_ICD_FILENAMES=/usr/local/share/vulkan/icd.d/panfrost_icd.x86_64.json
+export GALLIUM_DRIVER=zink
+export MESA_LOADER_DRIVER_OVERRIDE=zink
+export LIBGL_ALWAYS_SOFTWARE=0
+export XDG_RUNTIME_DIR=/run/user/0
+mkdir -p "$XDG_RUNTIME_DIR"
+
+# Start Xorg on the MediaTek DRM card (modesetting driver).
+XORG_ARGS="-nolisten tcp -noreset"
+Xorg :0 $XORG_ARGS > /var/log/xorg-gpu.log 2>&1 &
+XPID=$!
+sleep 5
+if ! kill -0 $XPID 2>/dev/null; then
+    echo "Xorg failed; see /var/log/xorg-gpu.log"
+    tail -20 /var/log/xorg-gpu.log
+    exit 1
+fi
+
+export DISPLAY=:0
+# Launch Plasma through the glibc-2.41 loader so the PanVK ICD can load.
+exec /usr/local/bin/gpu-run /usr/bin/startplasma-x11

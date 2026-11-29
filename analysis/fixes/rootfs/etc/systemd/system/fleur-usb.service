@@ -1,0 +1,13 @@
+[Unit]
+Description=Prepare USB ADB gadget (configfs) on fleur
+After=local-fs.target
+Before=fleur-adbd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fleur-usb.sh
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target

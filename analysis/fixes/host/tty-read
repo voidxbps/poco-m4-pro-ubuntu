@@ -1,0 +1,3 @@
+#!/bin/sh
+# Read the on-screen TTY output captured by gentty.
+adb shell 'cat /var/tmp/tty-output 2>/dev/null' | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g'

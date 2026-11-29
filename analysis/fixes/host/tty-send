@@ -1,0 +1,4 @@
+#!/bin/sh
+# Send one line to the on-screen framebuffer TTY on the phone.
+# Usage: printf 'root\n' | ./tty-send ; printf 'ubuntu\n' | ./tty-send
+cat | adb shell 'cat > /var/tmp/tty-input'

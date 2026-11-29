@@ -1,0 +1,16 @@
+[Unit]
+Description=ADB daemon (TWRP runtime) for fleur
+Requires=fleur-usb.service
+After=fleur-usb.service
+
+[Service]
+Type=simple
+Environment=LD_LIBRARY_PATH=/system/lib64:/system/lib64/hw
+ExecStartPre=/bin/mkdir -p /dev/socket /data/misc/adb
+ExecStartPre=/bin/chmod 755 /dev/socket
+ExecStart=/system/bin/adbd
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

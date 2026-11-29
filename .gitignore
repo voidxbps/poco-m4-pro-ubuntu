@@ -1,0 +1,183 @@
+# ============================================================================
+# .gitignore — fleur native-Ubuntu 20.04 port
+# Goal: commit ONLY the hand-written Ubuntu project (docs, scripts, C sources,
+# configs). Exclude vendor blobs, firmware images, toolchains, kernel trees,
+# compiled binaries and all credentials.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# 1. Git / editor / OS noise
+# ----------------------------------------------------------------------------
+.git/
+.gitignore.bak
+*.orig
+*.rej
+*~
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+__pycache__/
+*.py[cod]
+*.log
+*.lock
+.nojekyll
+
+# ----------------------------------------------------------------------------
+# 2. Secrets and credentials — NEVER commit
+# ----------------------------------------------------------------------------
+# Wi-Fi / wpa_supplicant
+wpa.conf
+wpa_supplicant.conf
+*.wpa
+*.pem
+*.key
+*.p12
+*.crt
+*.cer
+# ADB keys
+adb_keys
+*.ppk
+id_rsa*
+id_ed25519*
+.ssh/
+# System credential databases extracted from the device
+analysis/device/rootfs/etc/shadow
+analysis/device/rootfs/etc/gshadow
+analysis/device/rootfs/etc/passwd-
+analysis/device/rootfs/etc/shadow-
+**/etc/shadow
+**/etc/gshadow
+**/etc/sudoers.d/
+# Generic secrets
+*.secret
+*.token
+*credentials*
+.env
+.env.*
+secrets/
+.secrets/
+
+# ----------------------------------------------------------------------------
+# 3. Vendor firmware / images / blobs — huge and redistributable-restricted
+#    (analysis/device is 31 GB; these are NOT part of the Ubuntu project)
+# ----------------------------------------------------------------------------
+*.img
+*.img.*
+*.bin
+*.mbn
+*.ko
+*.dtb
+*.dtbo
+*.elf
+*.so
+*.a
+*.o
+*.pu
+*.raw
+*.unsparse
+*.tgz
+*.tar.gz
+*.tar.xz
+*.tar.zst
+*.zip
+*.deb
+*.rpm
+*.apk
+*.7z
+*.xz
+*.lzma
+*.bz2
+*.gz
+*.zst
+*.cpio
+*.cpio.gz
+*.lz4
+
+# ----------------------------------------------------------------------------
+# 4. Downloaded source trees and toolchains (not hand-written)
+# ----------------------------------------------------------------------------
+analysis/kbuild/
+analysis/khdr/
+analysis/build/
+analysis/wifi-tools/aarch64-linux-musl-cross/
+analysis/wifi-tools/cross.tgz
+analysis/device/wifi/v138/
+analysis/device/wifi/images/
+analysis/device/wifi/out/
+analysis/device/wifi/modules/
+analysis/device/wifi/firmware/
+analysis/device/wifi/fw/
+analysis/device/unpacked/
+analysis/device/wifi/*.dis
+analysis/device/wifi/dump-unpacked/
+analysis/device/wifi/sf-unpacked/
+analysis/device/wifi/unpacked/
+analysis/device/wifi/minird/system/bin/
+analysis/device/wifi/minird/init
+analysis/device/wifi/wmt_loader
+analysis/device/wifi/wmt_launcher
+analysis/device/wifi/*.gz
+analysis/device/wifi/*.bin
+
+# ----------------------------------------------------------------------------
+# 5. Compiled helpers (source lives in analysis/wifi-tools/src/)
+# ----------------------------------------------------------------------------
+analysis/wifi-tools/bionic_loadtest
+analysis/wifi-tools/bionic_loadtest2
+analysis/wifi-tools/bionic_loadtest_patched
+analysis/wifi-tools/bionic32load
+analysis/wifi-tools/forceinsmod
+analysis/wifi-tools/gpudraw
+analysis/wifi-tools/ifup
+analysis/wifi-tools/ioctltrace.so
+analysis/wifi-tools/mtinit
+analysis/wifi-tools/maliver
+analysis/wifi-tools/maliopen
+analysis/wifi-tools/minidhcp
+analysis/wifi-tools/mtdaemon
+analysis/wifi-tools/mtdaemon2
+analysis/wifi-tools/mtdaemon3
+analysis/wifi-tools/mtdaemon4
+analysis/wifi-tools/mtkioctl
+analysis/wifi-tools/nlscan
+analysis/wifi-tools/poweroffnow
+analysis/wifi-tools/rdmem
+analysis/wifi-tools/runroot
+analysis/wifi-tools/ttytype
+
+# ----------------------------------------------------------------------------
+# 6. Device-captured binaries and extracted runtime libs
+# ----------------------------------------------------------------------------
+analysis/device/fleur-init
+analysis/device/ubuntu-fleur-boot.img
+analysis/device/ubuntu-fleur-rootfs.tar.gz
+analysis/device/rootfs/usr/bin/login
+analysis/device/rootfs/system/
+
+# ----------------------------------------------------------------------------
+# 7. Broken upstream downloads (accidental HTML 404 pages, not source)
+# ----------------------------------------------------------------------------
+analysis/wifi-tools/src/*-upstream.c
+
+# ----------------------------------------------------------------------------
+# 8. Build & scratch output
+# ----------------------------------------------------------------------------
+build/
+dist/
+out/
+vendor/
+node_modules/
+*.o
+*.d
+*.pyo
+*.a
+*.so
+*.so.*
+*.exe
+*.dll
+*.dylib
+cmake-build-*/
+.pytest_cache/
+.coverage
+htmlcov/

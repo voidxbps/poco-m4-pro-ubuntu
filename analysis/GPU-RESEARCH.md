@@ -1,0 +1,290 @@
+# GPU bring-up research — fleur native Ubuntu (2026-11-29)
+
+## Hardware / kernel state
+- GPU node: `/proc/device-tree/mali@13000000`, compatible
+  `mediatek,mali arm,mali-valhall`, reg base `0x13000000`, size `0x400000`,
+  6 interrupts. No clocks property.
+- Kernel: `CONFIG_MTK_GPU_SUPPORT=y`,
+  `CONFIG_MTK_GPU_VERSION="mali valhall r32p0"` — proprietary Arm Mali DDK
+  built into the kernel (no panfrost, no `mali.ko`).
+- `/sys/class/misc/mali0` exists, `dev = 10:117`. `/dev/mali0` was missing;
+  created with `mknod /dev/mali0 c 10 117`, mode 666.
+- Display DRM already works: `/dev/dri/card0` from `14000000.dispsys_config`
+  (connectors DSI-1, Writeback-1/2). So KMS/scanout is up; only the render
+  node (`renderD128`) is absent — that requires a GPU render driver.
+
+## Userspace situation
+- Vendor blob `vendor_a.img:lib/egl/libGLES_mali.so` (27 MB) is Arm DDK
+  `r32p1-01eac0` but Bionic-linked with heavy Android deps (libnativewindow,
+  libion_mtk, libged, HIDL mappers, etc.) — cannot be used directly by glibc
+  Mesa/libglvnd.
+- Mainline-friendly `libmali` packages (tsukumijima/libmali-rockchip) only
+  ship Valhall G610 g6p0/g13p0/g24p0 — different GPU and DDK; kernel DDK
+  version must match userspace, so those will not work with r32p0/r32p1.
+- This GPU is Valhall (likely Mali-G57 MC2 in MT6781/Helio G96). panfrost
+  supports Valhall but landed in Linux 5.x; our kernel is 4.14 — no panfrost
+  in source and no kallsyms symbols. Backport is substantial.
+
+## Baseline achieved
+- apt works on device (Wi-Fi connected).
+- Installed `mesa-utils libgl1-mesa-dri libegl1 libgles2 libegl1-mesa-dev
+  libgles2-mesa-dev libgbm-dev gcc`.
+- Built `/var/tmp/egltest` using surfaceless EGL:
+  ```
+  EGL 1.5
+  VENDOR=Mesa/X.org
+  RENDERER=llvmpipe (LLVM 12.0.0, 128 bits)
+  VERSION=OpenGL ES 3.2 Mesa 21.2.6
+  ```
+  So the EGL/GLES stack works; currently software rendering only.
+
+## Empirical results (2026-11-29)
+
+- Created `/dev/mali0` (10:117). A probe tool opens it successfully — the
+  kernel driver is alive.
+- Baseline EGL surfaceless works: `VENDOR=Mesa/X.org`,
+  `RENDERER=llvmpipe (LLVM 12.0.0, 128 bits)`.
+- Vendor blob `libGLES_mali.so` is DDK `r32p1-01eac0` (from embedded source
+  paths) and Bionic-linked with ~20 Android-specific dependencies
+  (libnativewindow, libion_mtk, libged, HIDL mappers, etc.) — not directly
+  loadable by glibc.
+- Tried `libmali-valhall-g610-g6p0-gbm` (glibc-compatible, `g6p0-01eac0`)
+  from tsukumijima/libmali-rockchip with symlinks libmali.so{,.1},
+  libmali-hook.so.1. Result:
+  ```
+  Failed creating base context during opening of kernel driver.
+  Kernel module may not have been loaded
+  Segmentation fault
+  ```
+  Confirms the DDK version must match the kernel (r32p1 vs g6p0).
+
+## Bionic loader experiment (2026-11-29)
+- Built a PT_INTERP-patched musl test binary (`/var/tmp/bionic_loadtest2`)
+  so it runs under the Android linker (`/var/tmp/l64` → linker64), with
+  custom `_start` (bionic has no `__libc_start_main`) and raw syscalls for
+  output. All 25 NEEDED libs staged in `/var/tmp/mali-libs`.
+- `dlopen("libGLES_mali.so")` under Bionic works far enough to report:
+  ```
+  dlopen failed: "/var/tmp/mali-libs/libGLES_mali.so" is 32-bit instead of 64-bit
+  ```
+- Checked the blob: `ELF32 ARM EABI5` — the vendor GPU userspace is **32-bit**
+  (vendor `lib/egl/libGLES_mali.so`; `lib64` has no Mali blob). System has
+  `app_process32` and 32-bit `linker` but our cross toolchain is aarch64 only.
+- A 64-bit glibc Ubuntu process therefore cannot load this 32-bit Bionic blob.
+  Using it would require a 32-bit bionic helper process + IPC, or 32-bit apps.
+
+## 32-bit Bionic loader progress (2026-11-29)
+- Downloaded a 32-bit ARM cross toolchain via apt .debs (no sudo) into
+  `/tmp/opencode/arm32tools/root`.
+- Built `/var/tmp/bionic32load`: a 32-bit ARM PIE with custom `_start`, linked
+  `-nostdlib` against Bionic's `libdl.so`, PT_INTERP patched from
+  `/lib/ld-linux-armhf.so.3` to `/var/tmp/l32` (symlink to 32-bit `linker`
+  extracted from `com.android.runtime.apex` → `apex_payload.img` ext2 image).
+- Extracted 32-bit Bionic `libc.so`, `libdl.so`, `libm.so`, 32-bit `linker`
+  from the APEX into `/var/tmp/mali-libs32/`.
+- `dlopen("/var/tmp/mali-libs32/libGLES_mali.so")` now resolves dependencies
+  through the 32-bit Bionic loader — we got past the "32-bit vs 64-bit"
+  error. Remaining missing libs are 32-bit Android system libs
+  (`libnativewindow.so`, `libutils.so`, `liblog.so`, `libc++.so`, `libz.so`,
+  `libhardware.so`, `libhidlbase.so`, `libgralloctypes.so`, `libion.so`,
+  `libsync.so`, etc.). `system/lib` in system.img is empty; only vendor
+  `lib/` has 32-bit libs (9 of the 25 needed are present).
+- Tried 288 no-op C function stubs (`stub32.so`) symlinked as the missing
+  libs; `dlopen` advanced through several missing libs before the device
+  ran out of battery. Stubs are risky (wrong return values can crash).
+- Downloading Android NDK r25c (531 MB) in the background to get a proper
+  32-bit Android sysroot.
+
+## Confirmed hardware identity
+`gpuinfo` reports `Mali-G57 2 cores r0p1 0x9093`; kernel kbase version ioctl
+returns API 11.31; blob is DDK r32p1-01eac0 (exact match to this GPU).
+
+## BREAKTHROUGH — PanVK kbase + Zink (2026-11-29)
+The 32-bit Bionic path was abandoned: even with a working 32-bit loader and
+stub/shim libraries, a full Android graphics userspace (gralloc, HIDL mappers,
+native window) is unavailable in the firmware. Instead we found open-source
+Mesa projects that run Panfrost/PanVK **directly on the vendor kbase device**
+without replacing the kernel.
+
+### Working stack
+- Project: `zenithblue-oss/panvk-kbase-android`, release
+  `panvk-kbase-v26.3.1`, asset `libvulkan_panfrost-glibc-aarch64.so`
+  (33,917,432 bytes). Includes an explicit `g57-v9-jm` profile; the universal
+  build handles MediaTek JM atom layout and **kbase UAPI 11.31 — exact match
+  to our kernel** (`/sys/module/mali_kbase/version` = `r32p1-00bet5 (UK 11.31)`).
+- Staged on device:
+  - `/usr/local/lib64/libvulkan_panfrost.so`
+  - `/usr/local/share/vulkan/icd.d/panfrost_icd.x86_64.json`
+  (ICD JSON library_path = `/usr/local/lib64/libvulkan_panfrost.so`).
+- The prebuilt needs newer glibc/Wayland than Ubuntu 20.04, so a versioned
+  prefix was installed at `/opt/glibc241`:
+  - glibc 2.41 (`libc6_2.41-12+deb13u5_arm64.deb`) → loader
+    `/opt/glibc241/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1`
+  - libwayland-client 1.26.0 and libffi8 (both Debian trixie arm64 .debs)
+  - Run via `/usr/local/bin/gpu-run <program>` which sets
+    `VK_ICD_FILENAMES`, `GALLIUM_DRIVER=zink`, `MESA_LOADER_DRIVER_OVERRIDE=zink`,
+    `LIBGL_ALWAYS_SOFTWARE=0`, `XDG_RUNTIME_DIR`, and invokes the 2.41 loader
+    with `--library-path /opt/glibc241/usr/lib/aarch64-linux-gnu:/usr/lib/...:/usr/local/lib64`.
+  - System packages installed on device: `spirv-tools`, `vulkan-tools`.
+
+### Verified results
+- `gpu-run /usr/bin/vulkaninfo`:
+  - `Devices: count = 1`, `GPU id 0 (Mali-G57 MC2)`
+  - Driver log: `kbase: JM driver, uAPI version 11.31`,
+    `kbase: MediaTek JM atom layout (frame_nr), stride 64, probe event 0x1`,
+    `panvk: gpu_id 0x90930010 variant 0 arch v9 model Mali-G57`
+- `gpu-run /var/tmp/gpudraw` (EGL surfaceless pbuffer, GLES3 clear+readback):
+  - `VENDOR=Collabora Ltd`
+  - `RENDERER=zink (Mali-G57 MC2)`
+  - `VERSION=OpenGL ES 3.1 Mesa 21.2.6`
+  - `pixel=49,101,206,255` for a `glClearColor(0.2,0.4,0.8,1.0)` — matches
+    expected ~51,102,204,255; `glError=0`. **Real hardware rendering.**
+- Non-fatal warning: Zink 21.2 misses `alphaToOne` and some line-raster
+  features on PanVK; basic rendering is unaffected.
+
+### Notes / caveats
+- `/dev/mali0` must exist: created via rootcmd
+  `mknod /dev/mali0 c 10 117; chmod 666 /dev/mali0` (not auto-created after boot).
+- The custom loader prefix is needed only because the prebuilt glibc driver
+  targets glibc >= 2.32 and Wayland >= 1.20; system glibc is 2.31.
+- Alternative (untried): build the driver from source against focal's glibc.
+- VRAM: PanVK allocates 2 x 512 MiB tiler heaps via kbase ALLOC — works.
+
+## KDE Plasma on GPU (2026-11-29)
+- Installed `kde-plasma-desktop` (439 packages) + `x11-apps`, `vulkan-tools`.
+- Xorg 1.20 needs `/dev/tty0`/`tty1` but this kernel has no `CONFIG_VT`.
+  Created `mknod /dev/tty0 c 1 3`, `/dev/tty1 c 1 3` (point at /dev/null),
+  launched with `vt1 -novtswitch -sharevts -masterfd 9` where fd 9 is a
+  pre-opened `/dev/dri/card0`. This bypasses VT detection and DRM master
+  acquisition; Xorg then initialises glamor on Zink successfully.
+- Launch Xorg via `gpu-run /usr/lib/xorg/Xorg ...` (NOT `/usr/bin/Xorg`,
+  which is a shell script; the dynamic loader needs the real ELF).
+- Disabled phantom DRM outputs with
+  `xrandr --output Unknown18-1 --off --output Unknown18-2 --off` so screen is
+  exactly 1080x2400 DSI-1. `xrandr` mode changes fail (`Configure crtc 0
+  failed`) — the MediaTek DSI driver rejects SETCRTC; panel stays in the
+  mode set at boot.
+- `glxinfo -B` under `gpu-run` on `:0`:
+  - `OpenGL renderer string: zink (Mali-G57 MC2)`
+  - core profile 4.2, GLES profile 3.1, Mesa 21.2.6
+- Plasma starts via `/usr/local/bin/start-gpu-plasma` with `HOME=/root`,
+  `XDG_RUNTIME_DIR=/run/user/0` (0700), `xhost +`. `plasmashell`, `kwin_x11`
+  run and render the desktop; XWD screenshot confirms GPU-rendered wallpaper
+  and Plasma UI. A `ksplashqml` crash dialog appears (splash aborts with
+  SIGABRT) but the desktop itself works.
+- Remaining cosmetic issue: black band + scanline noise in the middle/top of
+  the panel — likely a DSI scanout/stride mismatch (kernel fb0 virtual size
+  1088x7200, triple-buffered; Xorg uses its own framebuffer). Not blocking.
+
+### Persistent launchers
+- `/usr/local/bin/gpu-run <program>` — GPU environment + glibc 2.41 loader.
+- `/usr/local/bin/start-gpu-plasma` — full Xorg + Plasma bring-up (creates
+  device nodes, starts DRM-master Xorg, disables phantom outputs, launches
+  Plasma through gpu-run).
+- `/usr/local/sbin/fleur-control.sh` now creates `/dev/mali0`, `/dev/tty0`,
+  `/dev/tty1` at boot.
+
+## Physical panel remains black (root-caused 2026-11-29)
+Despite GPU rendering working, the **phone's physical screen stays black** in
+native Ubuntu. This is a display-pipeline problem, not a GPU/GL problem:
+
+- Kernel is Android 4.14 with `CONFIG_VT` disabled — no framebuffer console.
+- DRM device starts `runtime_status=suspended`; forcing
+  `echo on > /sys/class/drm/card0/device/power/control` makes it `active`, but
+  the panel still shows nothing.
+- `drmSetMaster()` returns EINVAL (no VT), so no userspace process can become
+  DRM master normally. Xorg needs `-masterfd 9` with a pre-opened fd.
+- CRTC reports `DSI-1` connected with 1080x2400 native timing initially
+  (htotal 1120 / vtotal 2420), bound to fb 106 (kernel boot FB). Writing a
+  gradient directly into fb 106 via `MAP_DUMB`+mmap did **not** appear on the
+  panel — so the DSI pipeline is not scanning out these FBs.
+- Xorg modesetting cannot create a framebuffer: GBM returns
+  `DRM_FORMAT_MOD_INVALID`, and Xorg calls
+  `drmModeAddFB2WithModifiers` with **handle=0**, pitch 4352 → EINVAL
+  (`failed to add fb -22`, `failed to set mode: Invalid argument`).
+  Tried shimming to legacy `drmModeAddFB2` (correct arg forwarding) and
+  forcing a 1080x2400 virtual screen — still handle=0.
+- fbdev Xorg driver starts but renders vertical-stripe garbage (wrong stride).
+- Xorg switching to its bogus EDID modeline (htotal 1474 / vtotal 3648) makes
+  things worse; the panel's connector modes both have this bogus timing.
+
+Conclusion: driving the physical panel requires Android's display HAL/HWC
+or a proper DSI/DRM setup that native Ubuntu currently lacks. ADB/virtual
+X display remain the only ways to see the desktop. GPU acceleration itself
+is verified via offscreen EGL readback and `glxinfo` on Xvfb/Xorg virtual
+screens.
+
+## SOLVED — visible GPU-accelerated desktop on the panel (2026-11-29)
+The physical panel *does* work; the earlier black screen was caused by my own
+experiments stealing DRM master. `gentty` holds DRM master from boot and
+`drmSetMaster()` fails on this kernel, so the fix was to **replace it at boot**,
+not kill it at runtime:
+
+- `fleur-control.sh`: gentty line commented out; it now launches
+  `/usr/local/sbin/start-desktop` in the background 15 s after boot.
+- `start-desktop`:
+  1. creates `/dev/dri/card0`, `/dev/mali0`, `/dev/tty0/1` nodes,
+  2. starts `Xvfb :0 -screen 0 1080x2400x24` and **waits for `/tmp/.X11-unix/X0`**,
+  3. starts `/usr/local/sbin/xfbmirror :0` — the *first* opener of
+     `/dev/dri/card0`, so it becomes DRM master, calls `drmModeAddFB` (legacy)
+     + `drmModeSetCrtc` with the native 1080x2400 timing
+     (htotal 1120 / vtotal 2420, clock 322629), then blits the Xvfb root
+     window into the scanout FB at ~10 fps,
+  4. starts Plasma on `:0`.
+- Plasma is run with **software compositing** (`LIBGL_ALWAYS_SOFTWARE=1`) for a
+  complete, stable desktop. GPU-accelerated Plasma (Zink) showed a black
+  vertical band (tiler artifact), so compositor stays on llvmpipe.
+- GPU acceleration remains available to individual apps via
+  `gpu-run` (PanVK kbase + Zink): verified `glxinfo` reports
+  `zink (Mali-G57 MC2)` and a glxgears window rendered on the visible desktop.
+- Wi-Fi auto-starts via `fleur-wifi.service` (no manual module loading).
+
+Verified: after boot, panel shows the Plasma desktop; device stayed up >9 min
+with no reboot. The "bootloops" during development were my own repeated
+`/sbin/reboot` commands, not kernel crashes.
+
+### Hardware compositor — attempted, blocked
+The compositor is currently llvmpipe. Hardware compositing was attempted via:
+- **Xorg modesetting + glamor on Zink**: Xorg calls `gbm_bo_create` with
+  ARGB8888 but the GBM BO comes back with **handle=0, fd=-1** (verified with a
+  preload shim; the same call from a standalone C program returns handle=1).
+  Xorg then fails `drmModeAddFB2WithModifiers` with -22 and cannot set the
+  mode. Shimmed `gbm_bo_create_with_modifiers`→`gbm_bo_create`,
+  `gbm_bo_get_handle_for_plane`→`gbm_bo_get_handle`, XRGB8888 instead of
+  ARGB8888 — all still handle=0. This looks like Mesa 21.2's Zink GBM backend
+  not allocating DRM dumb buffers.
+- **Xvfb + Zink GLX**: KWin GPU-composited, but XGetImage of both root and
+  the XComposite overlay shows a ~256 px vertical black band that moves
+  between captures — unrendered tiles. Tried PanVK v26.3.1 and rc3-lowmem,
+  tiler heap env tweaks, EGL backend (`KWIN_OPENGL_INTERFACE=EGL` — fails
+  to create a DRI screen), 32-bit Xvfb depth (server won't start).
+- **KWin Wayland**: refuses to run as root; as uid 1000 its Qt Wayland
+  platform plugin fails to load under the glibc-2.41 loader prefix.
+
+### Definitive root cause (2026-11-29)
+A standalone C probe (`gbmfmt2.c`) that calls `gbm_create_device()` +
+`gbm_bo_create()` works normally with system Mesa (returns handle=1,
+stride=4352). But the **same probe segfaults / corrupts the heap as soon as
+Zink is selected** — both with `MESA_LOADER_DRIVER_OVERRIDE=zink` and with
+`GALLIUM_DRIVER=zink`:
+
+```
+$ /tmp/gbmfmt2                    -> master rc=0, handle=1, stride=4352
+$ MESA_LOADER_DRIVER_OVERRIDE=zink /tmp/gbmfmt2 -> Segmentation fault
+$ GALLIUM_DRIVER=zink /tmp/gbmfmt2 -> malloc(): unsorted double linked list corrupted
+```
+
+Zink's GBM DRI backend is broken on this Mesa/kernel combination — it
+cannot allocate a GEM handle. This is exactly why Xorg modesetting gets a
+GBM BO with `handle=0, fd=-1` and `drmModeAddFB2WithModifiers` fails with
+EINVAL. Since Xorg's glamor requires GBM for scanout buffers, **a Zink-based
+hardware compositor cannot work on this stack**. Mesa 26 was also staged in
+the glibc-2.41 prefix (with matching Xorg 1.21, libepoxy, nettle) but its
+glamor module segfaulted against this kernel's DRM.
+
+The only working GL driver with GBM support here is swrast (llvmpipe), hence
+the compositor stays on software. GPU acceleration is still fully available
+to individual apps via `gpu-run` (Zink over PanVK, verified `zink
+(Mali-G57 MC2)` in `glxinfo`, real pixels rendered). A hardware compositor
+would require either a Mesa panfrost/panthor driver (needs newer kernel) or
+a working Zink GBM path (needs a different Mesa/kernel combination).

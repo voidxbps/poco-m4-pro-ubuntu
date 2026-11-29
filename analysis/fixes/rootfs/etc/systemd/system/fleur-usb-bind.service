@@ -1,0 +1,13 @@
+[Unit]
+Description=Bind USB gadget UDC after adbd opened functionfs
+Requires=fleur-usb.service fleur-adbd.service
+After=fleur-usb.service fleur-adbd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fleur-usb-bind.sh
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target
