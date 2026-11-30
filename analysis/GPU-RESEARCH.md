@@ -288,3 +288,37 @@ to individual apps via `gpu-run` (Zink over PanVK, verified `zink
 (Mali-G57 MC2)` in `glxinfo`, real pixels rendered). A hardware compositor
 would require either a Mesa panfrost/panthor driver (needs newer kernel) or
 a working Zink GBM path (needs a different Mesa/kernel combination).
+
+## GPU compositor on Xvfb — SOLVED (2026-12-01)
+
+The earlier "GPU compositor" attempt failed only because of a PanVK tiler
+artifact, not because GLX/Zink compositing was impossible. The fix is one
+PanVK kbase option:
+
+```
+PANVK_KBASE_COHERENT_POOLS=1
+```
+
+PanVK 26 logs this knob at startup (`coherent pools off ... =1 enables`).
+With it set, KWin composited through Mesa 21 Zink on Xvfb renders cleanly:
+no black/unrendered tile band in repeated XComposite-overlay captures
+(0.0% dark pixels across 12 vertical bands, four captures over ~15 s),
+while `glxinfo` still reports `zink (Mali-G57 MC2)`.
+
+Persistent wiring:
+- `/usr/local/bin/kwin-gpu` — exports `LIBGL_ALWAYS_SOFTWARE=0` and
+  `PANVK_KBASE_COHERENT_POOLS=1`, then runs `/usr/bin/kwin_x11` via `gpu-run`.
+- `/usr/local/bin/kwin_x11` — PATH shim (`/usr/local/bin` precedes `/usr/bin`)
+  so Plasma starts GPU-composited KWin automatically at boot.
+- Desktop startup still keeps `LIBGL_ALWAYS_SOFTWARE=1` globally; the shim
+  overrides it for KWin only.
+
+### Mesa 26 GLX alternative — ruled out
+A Mesa 26 Zink-only build (no LLVM/GBM) was completed from `/data/mesa26`
+into `/opt/mesa26zink` (`libGL.so.1.2.0`, `libEGL.so.1.0.0`,
+`libgallium-26.3.0-devel.so`). It does **not** help on Xvfb: Mesa 26 dropped
+the legacy GLX/DRI2 fallback, so `glxinfo` fails with `DRI3 not available`
+and "couldn't find RGB GLX visual or fbconfig". Xvfb has no DRI3. Mesa 21.2
+still has the fallback, which is why it works. Mesa 26's EGL surfaceless
+path also hits a driconf assertion (`driQueryOptionb`) with this toolchain.
+Conclusion: stay on Mesa 21.2 + PanVK 26 for both apps and compositor.

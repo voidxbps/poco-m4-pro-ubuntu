@@ -1,0 +1,4 @@
+#!/bin/sh
+# PATH shim: make Plasma's kwin_x11 use the GPU-composited wrapper.
+# /usr/local/bin comes before /usr/bin in PATH on this image.
+exec /usr/local/bin/kwin-gpu "$@"
