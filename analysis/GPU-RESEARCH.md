@@ -362,3 +362,33 @@ Persistence:
 Remaining cosmetic issue: window positions in the Vulkan composite are a few
 pixels off (X window coords are parent-relative, not root-relative), so some
 window titles are clipped at the left edge. Functional desktop is visible.
+
+### Why it is not 60 Hz / not true zero-copy (2026-12-01)
+The current `vkomp-drm` pipeline has two CPU round-trips:
+`XGetImage` -> host memcpy -> Vulkan texture, and Vulkan image -> host
+readback -> memcpy into the DRM dumb FB. It renders on the GPU but presents
+through the CPU, hence ~12 fps.
+
+Alternatives investigated with concrete probes in `analysis/vulkan-compositor`:
+
+1. **VK_KHR_display swapchain** (`vkdisplay-probe.c`): PanVK advertises the
+   extension, but `vkGetPhysicalDeviceDisplayPropertiesKHR` returns **0
+   displays and 0 planes**. Dead end on this driver/kernel.
+2. **Import DRM dumb buffer as Vulkan image** (`vkzero.c`): dma-buf import is
+   advertised (`VK_EXT_external_memory_dma_buf`, linear tiling supported),
+   and `vkAllocateMemory` succeeds after `vkGetMemoryFdPropertiesKHR`, but
+   the driver **segfaults** during allocation/binding of the imported
+   linear image. Not usable.
+3. **Export Vulkan image to DRM** (`vkexport.c`): `vkGetMemoryFdKHR` with
+   `VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT` fails with
+   `VK_ERROR_OUT_OF_HOST_MEMORY (-2)` for every memory type. Not usable.
+
+So PanVK 26 on kbase 11.31 has no working GPU->scanout zero-copy path here.
+The practical remaining options are:
+- Reduce CPU cost in the current path: drop `vkQueueWaitIdle`, use a
+  triple-buffered readback buffer + fence, raise the loop to vsync cadence,
+  and capture only damaged window regions instead of full `XGetImage`.
+- Use a Mesa panfrost/panthor driver with a newer kernel (breaks Wi-Fi
+  modules; previously rejected).
+- Accept GPU-rendered apps (`gpu-run`) on a software-composited desktop,
+  which is the stable configuration from before this experiment.
