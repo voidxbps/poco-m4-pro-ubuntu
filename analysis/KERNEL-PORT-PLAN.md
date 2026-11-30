@@ -1,0 +1,49 @@
+# Mainline kernel / Panfrost port for fleur (mt6781) — status
+
+Started 2026-12-01 after backing up Wi‑Fi (`WIFI-BACKUP.md`).
+
+## Why this path
+The vendor 4.14 + `mali_kbase` + PanVK 26 stack has no working GPU→scanout
+zero-copy path (see `GPU-RESEARCH.md`): `VK_KHR_display` has 0 displays,
+dma-buf import/export crashes or returns `OUT_OF_HOST_MEMORY`, and Mesa 21
+EGL/GBM export segfaults. The mediated compositor peaks at ~3.3 fps.
+
+A real 60 Hz hardware-composited desktop therefore needs upstream DRM/KMS
+(Panfrost) on a newer kernel.
+
+## What exists
+- Mainline tree cloned on device: `/data/kernel-port/linux-mainline`
+  (Linux 7.4-rc5 shallow clone, 2.0 GB).
+- Panfrost driver is present: `drivers/gpu/drm/panfrost/`.
+- Mainline has **no mt6781 device tree** (checked `arch/arm64/boot/dts/mediatek`).
+  Closest reference is `mt6779.dtsi` (288 lines) plus `mt6893-pinfunc.h`.
+
+## Measured size of the port
+- Vendor DT: `arch/arm64/boot/dts/mediatek/mt6781.dts` — 5077 lines,
+  `fleur.dts` — 499 lines.
+- Unique `mediatek,*` compatible strings in those files: **388**.
+- Mainline kernel source contains ~1375 MediaTek compat strings; roughly
+  **385 of the 388 vendor strings are not supported** in mainline.
+
+That means the port is not a matter of enabling a config option: clocks,
+pinctrl, power domains, display/DSI, UFS/eMMC, PMIC and touch bindings all
+need mainline drivers or new DTS bindings.
+
+## Staged plan (no boot attempts until stage 4)
+1. **Inventory** (done): vendor DTS compat strings vs mainline support.
+2. **Minimal boot DT**: port only CPU/timer/GIC/UART/clock/pinctrl + PMIC,
+   enough to boot to a shell with serial/ADB. Validate with `dtc` and QEMU
+   where possible.
+3. **Storage + display**: eMMC/UFS and DSI panel, then `panfrost` GPU node
+   with CPU/GPU clocks and regulators. Goal: `/dev/dri/card0` on Panfrost.
+4. **Userspace**: Mesa Panfrost EGL/GBM + Weston/KWin DRM backend; verify
+   `glxinfo`/`eglinfo` report Panfrost (not Zink) and measure fps.
+5. **Only then** flash a boot slot, keeping slot `b` (OrangeFox) and the
+   Wi‑Fi backup intact for rollback.
+
+## Risks / expectations
+- This is a multi-day-to-week kernel port, not a single-session change.
+- Wi‑Fi will not work on the mainline kernel until the vendor modules are
+  replaced; the backup makes that reversible.
+- Booting an unvalidated kernel can leave the device unbootable; slot `b`
+  recovery must be verified before any flash.
