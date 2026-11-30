@@ -232,8 +232,8 @@ int main(int argc, char **argv)
         .commandPool = cp, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1 };
     VkCommandBuffer cb; CHECK(vkAllocateCommandBuffers(dev, &cai, &cb));
     /* X image for presentation */
-    XImage *xim = XCreateImage(xd, DefaultVisual(xd, 0), 24, ZPixmap, 0, NULL, W, H, 32, W * 4);
-    xim->data = malloc((size_t)W * H * 4);
+    char *xdata = malloc((size_t)W * H * 4);
+    XImage *xim = XCreateImage(xd, DefaultVisual(xd, 0), 24, ZPixmap, 0, xdata, W, H, 32, W * 4);
     unsigned char *px;
     CHECK(vkMapMemory(dev, rmem, 0, (VkDeviceSize)W * H * 4, 0, (void **)&px));
 
@@ -266,6 +266,16 @@ int main(int argc, char **argv)
             for (int y = 0; y < a.height; y++)
                 memcpy((char *)dst + (size_t)y * a.width * 4,
                        src->data + (size_t)y * src->bytes_per_line, (size_t)a.width * 4);
+            if (n == 0) {
+                FILE *wf = fopen("/tmp/vkcomp-window.ppm", "wb");
+                fprintf(wf, "P6\n%d %d\n255\n", a.width, a.height);
+                for (int y = 0; y < a.height; y++)
+                    for (int x = 0; x < a.width; x++) {
+                        unsigned char *q = (unsigned char *)dst + (y * a.width + x) * 4;
+                        fputc(q[2], wf); fputc(q[1], wf); fputc(q[0], wf);
+                    }
+                fclose(wf);
+            }
             vkUnmapMemory(dev, t->smem);
             XDestroyImage(src);
             VkDescriptorImageInfo dii = { .sampler = sampler, .imageView = t->view,
@@ -285,6 +295,29 @@ int main(int argc, char **argv)
             .image = image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                              0, 0, NULL, 0, NULL, 1, &toColor);
+        /* upload window textures */
+        for (int i = 0; i < n; i++) {
+            WinTex *t = &win[i];
+            VkImageMemoryBarrier b = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                .srcAccessMask = 0, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+                .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                .image = t->image,
+                .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                 0, 0, NULL, 0, NULL, 1, &b);
+            VkBufferImageCopy c = { .bufferOffset = 0,
+                .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                .imageExtent = { (uint32_t)t->w, (uint32_t)t->h, 1 } };
+            vkCmdCopyBufferToImage(cb, t->stage, t->image,
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+            b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                                 0, 0, NULL, 0, NULL, 1, &b);
+        }
         vkCmdBeginRenderPass(cb, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, bgpipe);
         float bpcv[4] = { 0.5f + fr * 0.05f, 0, 0, 0 };
@@ -325,9 +358,27 @@ int main(int argc, char **argv)
         CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
         CHECK(vkQueueWaitIdle(queue));
 
+        if (fr == 0) {
+            FILE *df = fopen("/tmp/vkcomp-readback.ppm", "wb");
+            fprintf(df, "P6\n%d %d\n255\n", W, H);
+            for (int i = 0; i < W * H; i++) {
+                fputc(px[i * 4], df); fputc(px[i * 4 + 1], df); fputc(px[i * 4 + 2], df);
+            }
+            fclose(df);
+        }
         for (size_t i = 0; i < (size_t)W * H; i++) {
             unsigned char *d = (unsigned char *)xim->data + i * 4;
-            d[0] = px[i * 4 + 2]; d[1] = px[i * 4 + 1]; d[2] = px[i * 4 + 0]; d[3] = 0xff;
+            size_t src = ((size_t)H - 1 - i / W) * W + i % W;
+            d[0] = px[src * 4 + 2]; d[1] = px[src * 4 + 1]; d[2] = px[src * 4 + 0]; d[3] = 0xff;
+        }
+        if (fr == 0) {
+            FILE *xf = fopen("/tmp/ximdata.ppm", "wb");
+            fprintf(xf, "P6\n%d %d\n255\n", W, H);
+            for (int i = 0; i < W * H; i++) {
+                unsigned char *q = (unsigned char *)xim->data + i * 4;
+                fputc(q[2], xf); fputc(q[1], xf); fputc(q[0], xf);
+            }
+            fclose(xf);
         }
         XPutImage(xd, root, DefaultGC(xd, 0), xim, 0, 0, 0, 0, W, H);
         XFlush(xd);

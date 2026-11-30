@@ -339,9 +339,26 @@ Proven:
   shader-generated background, and presents to the root window. It builds and
   runs (`VKOMP_OK`).
 
-Still open: the composited image has a vertical seam and misplaced window
-copies on the test display `:1`. `PANVK_KBASE_COHERENT_POOLS=1` does not
-change it, so the bug is in vkomp's texture/UV/push-constant handling, not
-the tiler. Next step is to dump the Vulkan readback buffer directly (before
-the RGBA->BGR X conversion) to isolate whether the fault is in rendering or
-presentation.
+Debugging found two real bugs, both fixed:
+1. The stage buffer -> Vulkan texture copy (`vkCmdCopyBufferToImage` plus
+   layout barriers) was never recorded, so window textures sampled black.
+2. PanVK's readback rows are bottom-up relative to X/DRM scanout, so every
+   presented row is flipped (`src = (H-1-y)*W + x`).
+
+With those fixed, `vkdrm.c` presents the Vulkan-composited desktop directly
+into a DRM dumb framebuffer on the physical panel (no XPutImage, no
+XComposite overlay involved). Verified by dumping the dumb FB: it shows the
+Plasma wallpaper, clock, three Konsole windows, glxgears and the taskbar,
+all composited by PanVK. `DRM ready master=1 pitch=4320`, ~12 fps.
+
+Persistence:
+- `/usr/local/sbin/vkomp-drm` — installed self-contained binary (SPIR-V is
+  embedded at build time; no runtime data files).
+- `/usr/local/sbin/vkomp-drm.sh` — launcher with fallback to `xfbmirror` if
+  Vulkan compositing fails.
+- `start-desktop` no longer starts `xfbmirror`; it starts the Vulkan path
+  after Plasma.
+
+Remaining cosmetic issue: window positions in the Vulkan composite are a few
+pixels off (X window coords are parent-relative, not root-relative), so some
+window titles are clipped at the left edge. Functional desktop is visible.
