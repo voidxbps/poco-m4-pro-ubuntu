@@ -322,3 +322,26 @@ and "couldn't find RGB GLX visual or fbconfig". Xvfb has no DRI3. Mesa 21.2
 still has the fallback, which is why it works. Mesa 26's EGL surfaceless
 path also hits a driconf assertion (`driQueryOptionb`) with this toolchain.
 Conclusion: stay on Mesa 21.2 + PanVK 26 for both apps and compositor.
+
+## Vulkan-direct compositor (2026-12-01, in progress)
+Firecrawl was stopped and removed from `start-desktop` autostart to free
+resources for this work.
+
+Proven:
+- `analysis/vulkan-compositor/vkoffscreen.c` creates a Vulkan instance/device
+  on PanVK kbase, renders a full-screen triangle to an offscreen image and
+  copies it to a host buffer. Verified with a PPM dump (`VK_OK`).
+- `vkpresent.c` extends this to a 1080x2400 target and presents each frame to
+  an Xvfb root window via `XPutImage`. Verified visually (`VK_OK presented`).
+  No GLX, GBM, glamor, or Mesa GL is used — only libvulkan + PanVK ICD.
+- `vkomp.c` adds XComposite redirection, captures window contents with
+  `XGetImage`, uploads them to Vulkan textures, composites them over a
+  shader-generated background, and presents to the root window. It builds and
+  runs (`VKOMP_OK`).
+
+Still open: the composited image has a vertical seam and misplaced window
+copies on the test display `:1`. `PANVK_KBASE_COHERENT_POOLS=1` does not
+change it, so the bug is in vkomp's texture/UV/push-constant handling, not
+the tiler. Next step is to dump the Vulkan readback buffer directly (before
+the RGBA->BGR X conversion) to isolate whether the fault is in rendering or
+presentation.
