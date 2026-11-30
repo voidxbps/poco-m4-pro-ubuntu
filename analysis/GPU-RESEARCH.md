@@ -383,12 +383,26 @@ Alternatives investigated with concrete probes in `analysis/vulkan-compositor`:
    `VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT` fails with
    `VK_ERROR_OUT_OF_HOST_MEMORY (-2)` for every memory type. Not usable.
 
+3b. **EGL_MESA_drm_image / EGL dma-buf export** (`eglzero.c`): EGL surfaceless
+   + Zink works (`RENDERER=zink (Mali-G57 MC2)`), and all export function
+   pointers exist, but both `eglExportDRMImageMESA` and
+   `eglExportDMABUFImageQueryMESA` segfault inside Mesa 21. Same class of
+   failure as the Zink GBM backend.
+
+**Measured ceiling of the current CPU-mediated path:** with the artificial
+80 ms sleep removed, `vkdrm` managed only ~200 frames in 60 s (**~3.3 fps**).
+The bottleneck is `XGetImage` + `vkQueueWaitIdle` + the host memcpy into the
+dumb FB. This path cannot reach 60 Hz by tuning.
+
 So PanVK 26 on kbase 11.31 has no working GPU->scanout zero-copy path here.
 The practical remaining options are:
 - Reduce CPU cost in the current path: drop `vkQueueWaitIdle`, use a
   triple-buffered readback buffer + fence, raise the loop to vsync cadence,
   and capture only damaged window regions instead of full `XGetImage`.
-- Use a Mesa panfrost/panthor driver with a newer kernel (breaks Wi-Fi
-  modules; previously rejected).
+- Use a Mesa panfrost/panthor driver with a newer kernel. Mainline Linux has
+  no `mt6781` device tree (only mt6779/mt6795 etc.), so this requires
+  writing/porting a full DTS for fleur — a large project. Wi-Fi was backed
+  up first (`analysis/WIFI-BACKUP.md`) so this can be attempted without
+  losing the working setup.
 - Accept GPU-rendered apps (`gpu-run`) on a software-composited desktop,
   which is the stable configuration from before this experiment.

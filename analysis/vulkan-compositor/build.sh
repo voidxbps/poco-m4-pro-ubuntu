@@ -23,4 +23,5 @@ gcc -O2 -o vkomp vkomp.c -lvulkan -lX11 -lXcomposite
 gcc -O2 -I/usr/include/libdrm -o vkdrm vkdrm.c -lvulkan -lX11 -lXcomposite -ldrm
 gcc -O2 -I/usr/include/libdrm -o vkzero vkzero.c -lvulkan -lX11 -lXcomposite -ldrm
 gcc -O2 -I/usr/include/libdrm -o vkexport vkexport.c -lvulkan -ldrm
+gcc -O2 -I/usr/include/libdrm -o eglzero eglzero.c -lEGL -lGLESv2 -ldrm
 echo BUILD_OK
