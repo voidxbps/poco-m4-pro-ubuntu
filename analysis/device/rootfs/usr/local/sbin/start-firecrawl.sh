@@ -36,6 +36,7 @@ export POSTGRES_PASSWORD=postgres
 export POSTGRES_DB=postgres
 export PORT=${PORT:-3002}
 export HOST=${HOST:-0.0.0.0}
+export NUQ_RABBITMQ_URL=amqp://guest:guest@[::1]:5672
 unset NUQ_BACKEND FDB_CLUSTER_FILE
 
 cd /data/firecrawl/apps/api || exit 1
