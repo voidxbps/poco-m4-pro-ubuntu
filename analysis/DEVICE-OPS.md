@@ -7,7 +7,8 @@ The ONLY working trigger on this device:
 adb shell 'echo 1 > /var/tmp/reboot-bootloader'
 ```
 
-`adb reboot bootloader` is unreliable here — do not rely on it.
+`adb reboot bootloader` is not valid here: this is native Ubuntu, not a
+normal Android ROM. Do not use it.
 
 ## Current status (2026-12-01)
 - Device is **offline: battery dead**. Stop all device work until it reappears

@@ -77,7 +77,7 @@ adb shell 'sh /data/ubuntu-fixes/apply-fixes.sh'
 Then boot the staged Ubuntu image (do this only when ready):
 
 ```sh
-adb reboot bootloader
+adb shell 'echo 1 > /var/tmp/reboot-bootloader'
 fastboot flash boot_a /data/ubuntu-fleur-boot.img   # or boot_b, one slot only
 fastboot set_active a
 fastboot reboot
@@ -118,4 +118,4 @@ After several iterations, the working configuration is:
    * on-screen TTY login works: `root` / `<redacted>` → `root@pocoubuntu:~#`
 
 The phone is currently booted into Ubuntu on slot `a`. To return to OrangeFox:
-`adb reboot bootloader`, then `fastboot set_active b && fastboot reboot`.
+`adb shell 'echo 1 > /var/tmp/reboot-bootloader'`, then `fastboot set_active b && fastboot reboot`.

@@ -234,7 +234,7 @@ adb push analysis/fixes /data/ubuntu-fixes
 adb shell 'sh /data/ubuntu-fixes/apply-fixes.sh'
 
 # Flash native boot image to ONE slot only
-adb reboot bootloader
+adb shell 'echo 1 > /var/tmp/reboot-bootloader'
 fastboot flash boot_a /data/ubuntu-fleur-boot.img
 fastboot set_active a
 fastboot reboot
