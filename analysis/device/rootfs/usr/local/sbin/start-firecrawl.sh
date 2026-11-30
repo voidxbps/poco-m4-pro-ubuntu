@@ -23,7 +23,7 @@ if ! psql -h 127.0.0.1 -U postgres -tAc 'select 1' >/dev/null 2>&1; then
         echo "shared_buffers = 16MB" >> /var/lib/postgresql/12/main/postgresql.conf
         echo "max_connections = 40" >> /var/lib/postgresql/12/main/postgresql.conf
     fi
-    su postgres -c "LD_PRELOAD=/usr/local/lib/sysvshm.so /usr/lib/postgresql/12/bin/pg_ctl -D /var/lib/postgresql/12/main -l /var/log/fc-postgres.log -o '-c listen_addresses=127.0.0.1' start" >/dev/null 2>&1
+    su postgres -c "LD_PRELOAD=/usr/local/lib/sysvshm.so /usr/lib/postgresql/12/bin/pg_ctl -D /var/lib/postgresql/12/main -l /var/lib/postgresql/12/main/server.log -o '-c listen_addresses=127.0.0.1' start" >/dev/null 2>&1
 fi
 
 # --- Firecrawl API ---
