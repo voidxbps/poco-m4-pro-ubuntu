@@ -41,6 +41,27 @@ need mainline drivers or new DTS bindings.
 5. **Only then** flash a boot slot, keeping slot `b` (OrangeFox) and the
    Wi‑Fi backup intact for rollback.
 
+## Stage 2 result (2026-12-01)
+- `mt6781.dtsi` and `fleur-mainline.dts` compile into `fleur-mainline.dtb`
+  (3145 bytes) with the mainline `dtc`.
+- `make ARCH=arm64 -j4 Image.gz` succeeded: 16 MB `Image.gz` at
+  `arch/arm64/boot/Image.gz`. Host build deps installed: `bc`, `libssl-dev`.
+- Android boot image built at `/data/kernel-port/fleur-mainline-boot.img`
+  (16 MB, header v4, valid `ANDROID!` magic) with an empty ramdisk.
+- Backups taken before any flash:
+  - `/data/backups/boot_a_original.img` (64 MiB, md5 `30a911ea908432e8dcdf5307a07570f7`)
+  - `/data/backups/boot_b_original.img` (8 MiB, md5 `ab16d64fecf53de45ced5dc7c970f2ec`)
+  - `/data/backups/recovery_b.img` (8 MiB, same md5 as boot_b)
+- Recovery path under verification: `fastboot` is available on the host and
+  both boot slots are 64 MiB, so the 16 MB test image can be flashed and
+  rolled back with `fastboot flash boot_a <backup>`.
+
+**Important limitation:** this stage-2 boot image has no initramfs and no
+UFS root, so it cannot boot Ubuntu — it is only for validating early kernel
+startup. There is no serial console on this device, so a blind flash gives
+no diagnostics; stage 3 (UFS + DSI + Panfrost) must be compiled and validated
+before flashing.
+
 ## Risks / expectations
 - This is a multi-day-to-week kernel port, not a single-session change.
 - Wi‑Fi will not work on the mainline kernel until the vendor modules are
