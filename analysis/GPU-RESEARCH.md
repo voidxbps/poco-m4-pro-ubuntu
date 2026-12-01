@@ -406,3 +406,25 @@ The practical remaining options are:
   losing the working setup.
 - Accept GPU-rendered apps (`gpu-run`) on a software-composited desktop,
   which is the stable configuration from before this experiment.
+
+### 2026-12-02: all zero-copy paths exhausted
+Additional code-backed results:
+- `mali_kbase` requires a kbase handshake (`KBASE_IOCTL_VERSION_CHECK` 11.31 +
+  `SET_FLAGS`) before `MEM_IMPORT`; without it the ioctl returns `EPERM`.
+- After handshake, `BASE_MEM_IMPORT_TYPE_UMM` (dma-buf fd) fails with `ENOMEM`
+  for every ION heap bit and for DRM dumb buffers. The source path calls
+  `ion_import_dma_buf_fd(kbdev->client, fd)`; the GPU's `kbdev->client` is
+  likely NULL because ION was not ready at mali probe in native Ubuntu.
+  Rebinding the `mali` platform driver did not fix it.
+- `BASE_MEM_IMPORT_TYPE_USER_BUFFER` (get_user_pages on ordinary pages) also
+  fails with `ENOMEM` for every valid flag combination.
+- Vulkan external memory: both `DMA_BUF` and `OPAQUE_FD` handle types fail
+  (`VK_ERROR_INVALID_EXTERNAL_HANDLE` / segfault) even though the reported
+  compatible-handle mask includes both.
+
+Conclusion: on this vendor kernel + PanVK 26 stack there is **no working
+GPU→DRM zero-copy path**. The only functional GPU compositor remains the CPU-
+mediated `vkomp-drm` (GPU renders, CPU blits to the dumb FB), which is not
+60 Hz. A true 60 Hz hardware-composited desktop requires a different kernel
+with upstream Panfrost/GBM, which needs a full mt6781 DTS port that this
+bootloader has so far refused to execute.
