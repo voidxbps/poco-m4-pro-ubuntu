@@ -62,6 +62,19 @@ startup. There is no serial console on this device, so a blind flash gives
 no diagnostics; stage 3 (UFS + DSI + Panfrost) must be compiled and validated
 before flashing.
 
+## Stage 3 progress (2026-12-01)
+- Added UFS node (`stage3-ufs.dtsi`) using `mediatek,mt8183-ufshci` compatibility
+  with vendor register base `0x11270000` and SPI 289; PHY at `0x11fa0000`.
+- Added `mfgcfg` + `gpu@13000000` Panfrost node with `arm,mali-valhall-jm`
+  compatibility and vendor interrupts 274–278; enabled
+  `COMMON_CLK_MT6779_MFGCFG` and `MT6779_MMSYS` in `.config`.
+- `fleur-mainline.dtb` compiles cleanly (3844 bytes) with UFS and GPU nodes.
+- `Image.gz` rebuilt after config changes; `make modules` still running.
+
+Still missing before a boot attempt: DSI/panel node and initramfs with a real
+rootfs (Ubuntu currently lives in a loop file on `/data`, not directly on a
+UFS partition).
+
 ## Risks / expectations
 - This is a multi-day-to-week kernel port, not a single-session change.
 - Wi‑Fi will not work on the mainline kernel until the vendor modules are
