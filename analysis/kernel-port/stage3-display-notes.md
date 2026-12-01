@@ -37,3 +37,12 @@ Even after the kernel image builds, a bootable fleur DTS needs:
 
 These are stage 3 work items; no boot attempts until they compile and the
 DTB validates.
+
+
+## Stage 3 DSI/panel nodes (in progress)
+Vendor registers: `mipi_tx_config0` at `0x11c80000` (clock + PHY, 0x1000),
+`dsi0` at `0x14013000` (SPI 311). Mainline binding can be reused via
+`mediatek,mt8188-dsi` / `mediatek,mt8183-mipi-tx` fallbacks, but the mt6779
+mmsys clock header only exposes `CLK_MM_DSI0_MM_CK` (32) and
+`CLK_MM_DSI0_IF_CK` (33), not the vendor `CLK_MM_DSI0` names. Clock mapping
+must be confirmed before the DSI node is added.
