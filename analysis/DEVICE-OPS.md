@@ -10,6 +10,16 @@ adb shell 'echo 1 > /var/tmp/reboot-bootloader'
 `adb reboot bootloader` is not valid here: this is native Ubuntu, not a
 normal Android ROM. Do not use it.
 
+**Critical:** `/var/tmp/reboot-bootloader` is a level-triggered flag, not a
+one-shot command. If it contains `1`, the watcher re-enters fastboot on EVERY
+boot. After using it, immediately clear it once Android/Ubuntu is back:
+
+```sh
+adb shell 'rm -f /var/tmp/reboot-bootloader'
+```
+
+Forgetting this causes an apparent "random" fastboot loop.
+
 ## Current status (2026-12-01)
 - Device is **offline: battery dead**. Stop all device work until it reappears
   with `adb devices`.
