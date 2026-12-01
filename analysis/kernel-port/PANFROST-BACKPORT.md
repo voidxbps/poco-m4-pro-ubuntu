@@ -31,3 +31,21 @@ make ARCH=arm64 CROSS_COMPILE=/tmp/opencode/a64tools/root/usr/bin/aarch64-linux-
 These are bounded compatibility issues. The next step is to add a small
 `compat.h` with shims for 1-6 and either backport `seqcount_ww_mutex_t` or
 avoid the dma-resv path. No boot changes are needed until the module builds.
+
+## Progress 2026-12-02
+Using v5.10 Panfrost + `compat.h` shims, all C source files now compile against
+the vendor 4.14 tree. Shim categories added:
+- `const.h` include-order fix (`-include uapi/linux/const.h`)
+- `DRM_DEBUG`/`DRM_INFO`, `drm_dev_put`, `drm_gem_objects_lookup`,
+  `SZ_4G`, `drm_syncobj_find_fence` arg count
+- fake `dma-resv` and `drm_gem_object_funcs` types (4.14 lacks reservation
+  objects and per-object GEM funcs)
+- `devm_clk_get_optional`, `dev_pm_domain_attach_by_name`, `DEVFREQ_GOV_SIMPLE_ONDEMAND`
+- `dma_map_sgtable`, `dma_unmap_sgtable`, `for_each_sgtable_dma_sg`
+
+Only `scripts/mod/modpost` (host tool) was still being built; once present,
+`panfrost.ko` should link.
+
+**Runtime caveat:** the reservation-object shims are no-ops, so GEM fence
+synchronization will not work. This may still be sufficient for a simple
+compositor that submits one job at a time.
