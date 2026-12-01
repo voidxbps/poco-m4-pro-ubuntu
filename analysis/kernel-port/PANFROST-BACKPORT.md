@@ -49,3 +49,17 @@ Only `scripts/mod/modpost` (host tool) was still being built; once present,
 **Runtime caveat:** the reservation-object shims are no-ops, so GEM fence
 synchronization will not work. This may still be sufficient for a simple
 compositor that submits one job at a time.
+
+## Result 2026-12-02: module builds but cannot load
+- `panfrost.ko` (2.3 MB) successfully built against vendor 4.14 with v5.10
+  Panfrost sources + `compat.h` shims. Build tools: local gcc-12 cross
+  toolchain, hand-built `scripts/mod/modpost`, generated elfconfig/offsets.
+- However `/proc/kallsyms` on the running vendor kernel has **no**
+  `drm_sched_*` symbols and the vendor 4.14 source has no `drivers/gpu/drm/scheduler`.
+  Panfrost requires the DRM GPU scheduler, so the module cannot load.
+- Backporting Panfrost therefore also requires backporting the DRM scheduler
+  subsystem — a substantially larger kernel project than the 9 API shims.
+
+This path is not viable as a quick win. The mainline kernel path is blocked by
+the bootloader refusing generic `Image` builds; the vendor kernel path is
+blocked by missing DRM scheduler/reservation-object infrastructure.
