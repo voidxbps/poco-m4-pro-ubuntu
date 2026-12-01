@@ -81,3 +81,21 @@ UFS partition).
   replaced; the backup makes that reversible.
 - Booting an unvalidated kernel can leave the device unbootable; slot `b`
   recovery must be verified before any flash.
+
+
+## Stage 3 build state (continued)
+- `make modules` completed; `panfrost.ko` built and installed into the
+  running Ubuntu rootfs at `/lib/modules/7.4.0-rc5-dirty/` (rootfs has 1.9 GB
+  free). All mainline modules are now available to the new kernel.
+- Recovered the existing Ubuntu initramfs from `boot_a` (34 MB gzipped,
+  82 MB unpacked). It contains `gentoo-init.sh` which mounts the Ubuntu loop
+  image `/data/gentoo.img` and `switch_root`s to `/sbin/init`. The initramfs
+  can be reused with the new kernel because its binaries are static.
+- Built a candidate boot image `/data/kernel-port/fleur-mainline-v4.img`
+  (49.5 MB): header v4, new `Image.gz`, recovered ramdisk, `fleur-mainline.dtb`.
+- Both boot slots backed up again:
+  - `boot_a_original.img` 64 MiB, md5 `30a911ea908432e8dcdf5307a07570f7`
+  - `boot_b_original.img` 64 MiB, md5 `670f9e4d52ddb53748f9a99db10c75fc`
+
+Not flashed yet. Remaining risk: the device has no serial console, so a failed
+boot gives no logs. Slot `b` recovery must be verified first.
