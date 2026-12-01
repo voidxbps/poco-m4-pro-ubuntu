@@ -16,3 +16,20 @@ framebuffer in DRM/CMA, export it as dma-buf, import it into kbase with
 `KBASE_IOCTL_MEM_IMPORT(UMM)`, and render into the resulting GPU VA.
 
 This is a concrete, code-backed path. It does not require replacing the kernel.
+
+## Empirical result (2026-12-02)
+`kbaseimport.c` performs the required kbase handshake (`VERSION_CHECK` 11.31,
+`SET_FLAGS`) then tries `KBASE_IOCTL_MEM_IMPORT(type=UMM)` with a dma-buf fd
+from every ION heap bit 1..12:
+
+- every heap allocation + `ION_IOC_SHARE` succeeds (fd exported)
+- every kbase import fails with `ENOMEM` (errno 12)
+- with `flags=0` the ioctl returns `EPERM` (no context setup); after handshake
+  it is `ENOMEM`
+- DRMs dumb-buffer dma-buf import also fails (`EPERM` before handshake,
+  `ENOMEM` after)
+
+Conclusion: although the ioctl exists in source, the running kernel cannot
+import any dma-buf into the GPU. This closes the dma-buf→kbase zero-copy path.
+The only remaining GPU-compositor route is a mainline/Panfrost kernel (or a
+backport of upstream Panfrost + GBM to this kernel, which is a larger project).
