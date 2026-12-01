@@ -1,0 +1,45 @@
+#!/bin/sh
+# Minimal mainline initramfs for fleur native Ubuntu.
+# No Android init, no FBE/HIDL: find userdata by PARTNAME, mount it, attach
+# the Ubuntu loop image, switch_root to systemd. Runs under the mainline
+# kernel with devtmpfs available.
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+BUSYBOX=/bin/busybox
+
+echo "K2-MAINLINE: init start" > /dev/kmsg
+$BUSYBOX mount -t proc proc /proc
+$BUSYBOX mount -t sysfs sysfs /sys
+$BUSYBOX mount -t devtmpfs devtmpfs /dev 2>/dev/null || {
+    $BUSYBOX mount -t tmpfs tmpfs /dev
+}
+$BUSYBOX mkdir -p /dev/pts /dev/block /data /newroot
+$BUSYBOX mount -t devpts devpts /dev/pts 2>/dev/null
+
+# Locate userdata by PARTNAME (works on both vendor and mainline UFS).
+for b in /sys/class/block/*; do
+    p=$(basename "$b")
+    if [ "$($BUSYBOX cat "$b/uevent" 2>/dev/null | $BUSYBOX grep PARTNAME | $BUSYBOX cut -d= -f2)" = "userdata" ]; then
+        maj=$($BUSYBOX cut -d: -f1 "$b/dev" 2>/dev/null)
+        min=$($BUSYBOX cut -d: -f2 "$b/dev" 2>/dev/null)
+        [ -n "$maj" ] && [ -n "$min" ] && $BUSYBOX mknod /dev/block/userdata b "$maj" "$min"
+        echo "K2-MAINLINE: userdata=$p $maj:$min" > /dev/kmsg
+        break
+    fi
+done
+[ -e /dev/block/userdata ] || $BUSYBOX mknod /dev/block/userdata b 259 43
+
+$BUSYBOX mount -t f2fs -o rw,noatime,nosuid,nodev /dev/block/userdata /data
+echo "K2-MAINLINE: /data rc=$?" > /dev/kmsg
+[ -e /data/gentoo.img ] || { echo "K2-MAINLINE: no rootfs image" > /dev/kmsg; exec $BUSYBOX sh; }
+
+$BUSYBOX mknod /dev/loop-control c 10 237 2>/dev/null
+for i in 0 1 2 3 4 5 6 7; do $BUSYBOX mknod /dev/block/loop$i b 7 $i 2>/dev/null; done
+$BUSYBOX losetup /dev/loop0 /data/gentoo.img
+echo "K2-MAINLINE: loopattach rc=$?" > /dev/kmsg
+$BUSYBOX mount -t ext4 -o rw /dev/loop0 /newroot
+echo "K2-MAINLINE: rootfs rc=$?" > /dev/kmsg
+
+$BUSYBOX mkdir -p /newroot/var/log
+echo "K2-MAINLINE: switch_root -> /sbin/init" > /newroot/var/log/ubuntu-initramfs.log
+$BUSYBOX mount --move /data /newroot/data 2>/dev/null
+exec $BUSYBOX switch_root /newroot /sbin/init
